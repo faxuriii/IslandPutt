@@ -2710,6 +2710,34 @@ MeshCollider:
   m_Convex: 0
   m_CookingOptions: 30
   m_Mesh: {fileID: 3359644632907732352, guid: 2ef3b1375f81b447bbd5f4469cdc76d1, type: 3}
+--- !u!1 &99887001
+GameObject:
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 99887002}
+  - component: {fileID: 99887003}
+  m_Layer: 0
+  m_Name: Detalle_Molino
+  m_TagString: Untagged
+  m_IsActive: 1
+--- !u!4 &99887002
+Transform:
+  m_GameObject: {fileID: 99887001}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 1, z: 0, w: 0}
+  m_LocalPosition: {x: 229.6, y: 33.253, z: -317.7}
+  m_LocalScale: {x: 4.6, y: 4.6, z: 4.6}
+  m_Children: []
+  m_Father: {fileID: 0}
+  m_LocalEulerAnglesHint: {x: 0, y: 180, z: 0}
+--- !u!114 &99887003
+MonoBehaviour:
+  m_GameObject: {fileID: 99887001}
+  m_Enabled: 1
+  m_Script: {fileID: 11500000, guid: 15ad6048d4974fd089f393eed6ae4310, type: 3}
+  m_EditorClassIdentifier: Assembly-CSharp::MolinoDesierto
+  gradosPorSegundo: 36
+  pared: {fileID: 13400000, guid: 88026c942af7c46639691b1ac0658336, type: 2}
 --- !u!1660057539 &9223372036854775807
 SceneRoots:
   m_ObjectHideFlags: 0
@@ -2720,3 +2748,4 @@ SceneRoots:
   - {fileID: 555038013}
   - {fileID: 20868326}
   - {fileID: 803144396}
+  - {fileID: 99887002}

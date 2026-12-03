@@ -10,7 +10,7 @@ public class SnowCourse : MonoBehaviour
     readonly System.Collections.Generic.List<Collider> circuito = new System.Collections.Generic.List<Collider>();
     Vector3 centroHoyo;
     float radioHoyo;
-    Material materialNieve;
+    Material materialNieve, nievePista;
     Texture2D copo;
 
     public bool SobreCircuito(Vector3 posicion, float radio)
@@ -29,30 +29,46 @@ public class SnowCourse : MonoBehaviour
         return false;
     }
 
-    void CrearNevada()
+    ParticleSystem CrearEmisor(Vector3 centro, Vector3 volumen, int cantidad, float tamano)
     {
         var nube = new GameObject("Nevada");
-        nube.transform.SetParent(transform, false);
-        nube.transform.position = ball.transform.position + Vector3.up * 12f;
+        nube.transform.position = centro;
         var ps = nube.AddComponent<ParticleSystem>();
         ps.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
         var main = ps.main;
         main.simulationSpace = ParticleSystemSimulationSpace.World;
         main.startSpeed = 0f;
-        main.startLifetime = 7f;
-        main.startSize = new ParticleSystem.MinMaxCurve(.07f, .19f);
-        main.maxParticles = 1700;
+        main.startLifetime = 5f;
+        main.startSize = new ParticleSystem.MinMaxCurve(tamano * .45f, tamano);
+        main.maxParticles = cantidad;
+        main.prewarm = true;
+        main.cullingMode = ParticleSystemCullingMode.AlwaysSimulate;
         var shape = ps.shape;
         shape.shapeType = ParticleSystemShapeType.Box;
-        shape.scale = new Vector3(46, 12, 46);
+        shape.scale = volumen;
         var emission = ps.emission;
-        emission.rateOverTime = 180f;
+        emission.rateOverTime = cantidad / 5f;
         var viento = ps.velocityOverLifetime;
         viento.enabled = true;
         viento.space = ParticleSystemSimulationSpace.World;
-        viento.x = .5f;
-        viento.y = -2.8f;
-        viento.z = .22f;
+        viento.x = new ParticleSystem.MinMaxCurve(.35f, .9f);
+        viento.y = new ParticleSystem.MinMaxCurve(-3.8f, -2.5f);
+        viento.z = new ParticleSystem.MinMaxCurve(-.25f, .35f);
+        var fade = ps.colorOverLifetime;
+        fade.enabled = true;
+        var gradient = new Gradient();
+        gradient.alphaKeys = new[] { new GradientAlphaKey(0, 0), new GradientAlphaKey(.92f, .12f),
+            new GradientAlphaKey(.92f, .85f), new GradientAlphaKey(0, 1) };
+        fade.color = gradient;
+        var renderer = ps.GetComponent<ParticleSystemRenderer>();
+        renderer.sharedMaterial = materialNieve;
+        renderer.maxParticleSize = .014f;
+        ps.Play();
+        return ps;
+    }
+
+    void CrearNevada(Transform course)
+    {
         copo = new Texture2D(16, 16, TextureFormat.RGBA32, false);
         for (int y = 0; y < 16; y++)
             for (int x = 0; x < 16; x++)
@@ -60,21 +76,26 @@ public class SnowCourse : MonoBehaviour
         copo.Apply();
         materialNieve = new Material(Shader.Find("Sprites/Default"));
         materialNieve.mainTexture = copo;
-        ps.GetComponent<ParticleSystemRenderer>().sharedMaterial = materialNieve;
-        // El emisor sigue la posición, sin heredar el giro de la pelota.
-        nube.transform.rotation = Quaternion.identity;
-        emisor = nube.transform;
-        ps.Play();
+        var limites = new Bounds(ball.salida.position, Vector3.zero);
+        foreach (var renderer in course.GetComponentsInChildren<MeshRenderer>())
+            limites.Encapsulate(renderer.bounds);
+        // Distribución global y una segunda capa de copos pequeños alrededor del tiro.
+        CrearEmisor(limites.center + Vector3.up * 17f,
+            limites.size + new Vector3(26, 42, 26), 26000, .32f);
+        emisor = CrearEmisor(ball.salida.position + Vector3.up * 12f,
+            new Vector3(46, 18, 46), 3100, .18f).transform;
     }
 
     Transform emisor;
     void LateUpdate()
     {
-        if (emisor != null) emisor.SetPositionAndRotation(ball.transform.position + Vector3.up * 12f, Quaternion.identity);
+        if (emisor != null) emisor.position = ball.transform.position + Vector3.up * 12f;
+        if (nievePista != null) nievePista.SetFloat("_Tiempo", Time.timeSinceLevelLoad);
     }
 
     void OnDestroy()
     {
+        if (nievePista != null) Destroy(nievePista);
         if (materialNieve != null) Destroy(materialNieve);
         if (copo != null) Destroy(copo);
     }
@@ -95,6 +116,7 @@ public class SnowCourse : MonoBehaviour
             trigger.transform.position = cup.position;
             centroHoyo = cup.position;
             radioHoyo = trigger.AddComponent<GolfHole>().radioHoyo;
+            nievePista = new Material(Resources.Load<Shader>("IslandPutt/NievePista"));
             foreach (var mesh in course.GetComponentsInChildren<MeshFilter>())
             {
                 if (mesh.name.StartsWith("Bandera")) continue;
@@ -102,10 +124,17 @@ public class SnowCourse : MonoBehaviour
                 collider.sharedMesh = mesh.sharedMesh;
                 if (mesh.name.StartsWith("Cesped") || mesh.name.StartsWith("Paredes") || mesh.name.StartsWith("Copa"))
                     circuito.Add(collider);
-                collider.sharedMaterial = mesh.name.StartsWith("Cesped") ? green : wall;
+                bool esCesped = mesh.name.StartsWith("Cesped");
+                collider.sharedMaterial = esCesped ? green : wall;
+                if (esCesped)
+                {
+                    // El césped tiene una sola submalla. El segundo material la dibuja encima.
+                    var renderer = mesh.GetComponent<MeshRenderer>();
+                    renderer.sharedMaterials = new[] { renderer.sharedMaterial, nievePista };
+                }
             }
             ball.circuitoNieve = this;
-            CrearNevada();
+            CrearNevada(course);
             return;
         }
         Debug.LogError("Falta la raíz IslaNieve en la escena de nieve.", this);
