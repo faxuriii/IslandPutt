@@ -24,6 +24,8 @@ public class DesertPauseMenu : MonoBehaviour
     string NombreMapa => gameObject.scene.name == "IslandSnow" ? "ISLA NEVADA" : "ISLA DESIERTO";
     bool paused;
     bool showingResults;
+    GameObject avisoReinicio;
+    Button cancelarReinicio;
 
     public bool CapturesGameplay => paused || resumedFrame == Time.frameCount;
 
@@ -89,7 +91,7 @@ public class DesertPauseMenu : MonoBehaviour
         ControlRow(guide, 232, -62, "F · WASD", "Alterna la vista libre y muévete");
         ControlRow(guide, 232, -159, "Q · E · Mayús", "Baja, sube o acelera");
 
-        ControlRow(guide, 232, -252, "R", "Reinicia el hoyo");
+        ControlRow(guide, 232, -252, "R", "Confirmar reinicio");
 
         backButton = MakeButton(Box(guide, "Volver", 0, -345, 420, 64),
             "Volver", Clay, Cream, ShowSettings);
@@ -120,7 +122,42 @@ public class DesertPauseMenu : MonoBehaviour
             pauseButton, Mouse.current.position.ReadValue());
     }
 
+    public void ConfirmarReinicio()
+    {
+        if (paused || shot.Embocada) return;
+        AbrirPausa();
+        settingsPanel.SetActive(false);
+        controls.SetActive(false);
+        if (avisoReinicio == null)
+        {
+            var panel = Box(overlay, "Confirmar reinicio", 0, 0, 680, 310);
+            avisoReinicio = panel.gameObject;
+            Paint(panel, Brown);
+            panel.gameObject.AddComponent<Aparecer>();
+            Label(Box(panel, "Título", 0, 83, 640, 66), "¿Reiniciar la partida?", 38, Cream);
+            string detalle = MapSelector.DosJugadores
+                ? "Ambos jugadores vuelven a cero." : "Volverás a la salida con cero toques.";
+            Label(Box(panel, "Aviso", 0, 15, 646, 48), detalle, 24, Sand);
+            cancelarReinicio = MakeButton(Box(panel, "Cancelar", -151, -80, 272, 68),
+                "Cancelar", Clay, Cream, Resume);
+            MakeButton(Box(panel, "Reiniciar", 151, -80, 272, 68), "Reiniciar", Sand, Brown, () =>
+            {
+                shot.ReiniciarHoyo();
+                Resume();
+            });
+        }
+        avisoReinicio.SetActive(true);
+        Select(cancelarReinicio);
+    }
+
     void Pause()
+    {
+        if (paused || shot.Embocada) return;
+        AbrirPausa();
+        ShowSettings();
+    }
+
+    void AbrirPausa()
     {
         if (paused || shot.Embocada) return;
         previousTimeScale = Time.timeScale;
@@ -129,7 +166,6 @@ public class DesertPauseMenu : MonoBehaviour
         shot.CancelChargeForPause();
         pauseButton.gameObject.SetActive(false);
         overlay.gameObject.SetActive(true);
-        ShowSettings();
     }
 
     void Resume()
@@ -215,6 +251,7 @@ public class DesertPauseMenu : MonoBehaviour
 
     void RestoreGameplay()
     {
+        if (avisoReinicio != null) avisoReinicio.SetActive(false);
         Time.timeScale = previousTimeScale;
         paused = false;
         PlayerPrefs.Save();

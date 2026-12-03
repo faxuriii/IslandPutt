@@ -11,6 +11,7 @@ Shader "IslandPutt/Nieve en pista"
             Blend SrcAlpha OneMinusSrcAlpha
             Cull Off
             HLSLPROGRAM
+            #pragma target 3.5
             #pragma vertex Vert
             #pragma fragment Frag
             #pragma multi_compile_fog
@@ -40,9 +41,11 @@ Shader "IslandPutt/Nieve en pista"
 
             float RandomCell(float2 p)
             {
-                float3 h = frac(p.xyx * float3(.1031, .1030, .0973));
-                h += dot(h, h.yzx + 33.33);
-                return frac((h.x + h.y) * h.z);
+                // Integer hash shared with SnowCourse so physics and rendering agree.
+                uint h = asuint((int)p.x) * 73856093u ^ asuint((int)p.y) * 19349663u;
+                h = (h ^ (h >> 16)) * 0x7feb352du;
+                h = (h ^ (h >> 15)) * 0x846ca68bu;
+                return ((h ^ (h >> 16)) & 65535u) / 65535.0;
             }
 
             float DriftNoise(float2 p)

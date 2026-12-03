@@ -385,7 +385,11 @@ public class MiniGolfShotController : MonoBehaviour
     {
         if (TransicionEscena.Activa || (pauseMenu != null && pauseMenu.CapturesGameplay)) return;
         if (!Embocada && Keyboard.current != null && Keyboard.current.rKey.wasPressedThisFrame)
-            ReiniciarHoyo();
+        {
+            if (pauseMenu != null) pauseMenu.ConfirmarReinicio();
+            else ReiniciarHoyo();
+            return;
+        }
 
         if (Embocada)
         {
@@ -480,6 +484,8 @@ public class MiniGolfShotController : MonoBehaviour
         // Frenado constante tipo minigolf (no exponencial): la pelota pierde velocidad
         // a ritmo fijo y se para de forma natural. Al final frena un poco más.
         float decel = enArena ? deceleracionArena : deceleracionCesped;
+        if (circuitoNieve != null)
+            decel *= 1f + .8f * circuitoNieve.Cobertura(ground);
         if (!llano) decel *= frenadoEnCuesta;   // en las rampas manda la gravedad: la pelota baja
         if (llano && speed < velocidadFrenadoFinal)
             decel += frenadoFinal * (1f - speed / velocidadFrenadoFinal);

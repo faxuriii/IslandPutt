@@ -33,8 +33,8 @@ public class CameraFollow : MonoBehaviour
     [Tooltip("Suavidad del giro (más alto = responde más rápido)")]
     public float respuestaGiro = 14f;
     public float inclinacionInicial = 28f;
-    public float inclinacionMin = 8f;
-    public float inclinacionMax = 80f;
+    public float inclinacionMin = -89f;
+    public float inclinacionMax = 89f;
     public bool invertirY = false;
 
     [Header("Zoom")]
@@ -49,17 +49,12 @@ public class CameraFollow : MonoBehaviour
     [Tooltip("Segundos de retraso al seguir la pelota (0 = pegada)")]
     public float retrasoSeguir = 0.06f;
 
-    [Header("Paredes")]
-    public bool evitarParedes = true;
-    public float radioColision = 0.3f;
-
     [Header("Vista libre (F)")]
     public float velocidadVuelo = 30f;
     public float multiplicadorRapido = 3f;
 
     float yaw, pitch, yawT, pitchT;
-    float dist, distT, alturaOrbita;
-    readonly RaycastHit[] impactos = new RaycastHit[16];
+    float dist, distT;
     Vector3 pivot, pivotVel;
     bool libre;
     float shake, fovKick, fovBase = 60f;
@@ -87,7 +82,7 @@ public class CameraFollow : MonoBehaviour
         if (kb.fKey.wasPressedThisFrame) SetLibre(!libre);
 
         // ---- Entrada de giro
-        if (mouse.rightButton.isPressed)
+        if (!libre && mouse.rightButton.isPressed)
         {
             Vector2 d = mouse.delta.ReadValue();
             yawT += d.x * sensibilidad;
@@ -120,44 +115,9 @@ public class CameraFollow : MonoBehaviour
         if ((objetivo - pivot).sqrMagnitude > 30f * 30f || retrasoSeguir <= 0f) { pivot = objetivo; pivotVel = Vector3.zero; }
         else pivot = Vector3.SmoothDamp(pivot, objetivo, ref pivotVel, retrasoSeguir, Mathf.Infinity, dt);
 
-        // Conserva la distancia elegida y eleva la órbita al encontrar una pared.
-        // Al despejarse la vista, recupera suavemente la inclinación del jugador.
-        float angulo = pitch;
-        float alcance = dist;
-        if (evitarParedes)
-        {
-            alcance = AlcanceVisible(angulo);
-            while (alcance < dist && angulo < 89f)
-            {
-                angulo = Mathf.Min(angulo + 5f, 89f);
-                alcance = AlcanceVisible(angulo);
-            }
-        }
-        float descenso = Mathf.MoveTowards(alturaOrbita, angulo, 75f * dt);
-        if (evitarParedes && descenso > angulo && AlcanceVisible(descenso) >= dist)
-        {
-            angulo = descenso;
-            alcance = dist;
-        }
-        alturaOrbita = angulo;
-        var rot = Quaternion.Euler(angulo, yaw, 0f);
-        transform.SetPositionAndRotation(pivot + rot * Vector3.back * alcance, rot);
+        var rot = Quaternion.Euler(pitch, yaw, 0f);
+        transform.position = pivot + rot * Vector3.back * dist;
         Efectos(dt);
-    }
-
-    float AlcanceVisible(float angulo)
-    {
-        Vector3 direccion = Quaternion.Euler(angulo, yaw, 0f) * Vector3.back;
-        int count = Physics.SphereCastNonAlloc(pivot, radioColision, direccion, impactos,
-            dist, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
-        float alcance = dist;
-        for (int i = 0; i < count; i++)
-        {
-            var hit = impactos[i];
-            if (hit.collider.transform.IsChildOf(target)) continue;
-            alcance = Mathf.Min(alcance, Mathf.Max(0.01f, hit.distance - 0.05f));
-        }
-        return alcance;
     }
 
     void Efectos(float dt)
@@ -167,6 +127,8 @@ public class CameraFollow : MonoBehaviour
             transform.position += (Vector3)(Random.insideUnitCircle * shake * 0.35f) + Random.insideUnitSphere * shake * 0.1f;
             shake *= Mathf.Exp(-7f * dt);
         }
+        if (target != null && (target.position - transform.position).sqrMagnitude > .0001f)
+            transform.LookAt(target.position);
         if (cam != null)
         {
             fovKick *= Mathf.Exp(-6f * dt);
@@ -176,11 +138,14 @@ public class CameraFollow : MonoBehaviour
 
     void VistaLibre(Keyboard kb, Mouse mouse, float dt)
     {
-        pitchT = Mathf.Clamp(pitchT, -89f, 89f);
-        float k = 1f - Mathf.Exp(-respuestaGiro * dt);
-        yaw = Mathf.LerpAngle(yaw, yawT, k);
-        pitch = Mathf.Lerp(pitch, pitchT, k);
-        Quaternion rot = Quaternion.Euler(pitch, yaw, 0f);
+        if (target == null) return;
+        if (mouse.rightButton.isPressed)
+        {
+            Vector2 delta = mouse.delta.ReadValue() * sensibilidad;
+            transform.RotateAround(target.position, Vector3.up, delta.x);
+            transform.RotateAround(target.position, transform.right, invertirY ? delta.y : -delta.y);
+        }
+        Quaternion rot = transform.rotation;
 
         Vector3 move = Vector3.zero;
         if (kb.wKey.isPressed) move += Vector3.forward;

@@ -13,6 +13,39 @@ public class SnowCourse : MonoBehaviour
     Material materialNieve, nievePista;
     Texture2D copo;
 
+    // Mismo patrón espacial y ciclo de deshielo que NievePista.shader.
+    static float Celda(int x, int y)
+    {
+        unchecked
+        {
+            uint h = (uint)x * 73856093u ^ (uint)y * 19349663u;
+            h = (h ^ (h >> 16)) * 0x7feb352du;
+            h = (h ^ (h >> 15)) * 0x846ca68bu;
+            return ((h ^ (h >> 16)) & 65535u) / 65535f;
+        }
+    }
+
+    static float Ruido(Vector2 p)
+    {
+        int x = Mathf.FloorToInt(p.x), y = Mathf.FloorToInt(p.y);
+        float u = Mathf.SmoothStep(0, 1, p.x - x);
+        float v = Mathf.SmoothStep(0, 1, p.y - y);
+        return Mathf.Lerp(Mathf.Lerp(Celda(x, y), Celda(x + 1, y), u),
+            Mathf.Lerp(Celda(x, y + 1), Celda(x + 1, y + 1), u), v);
+    }
+
+    public float Cobertura(RaycastHit suelo)
+    {
+        if (suelo.collider.sharedMaterial != green) return 0f;
+        Vector2 p = new Vector2(suelo.point.x, suelo.point.z);
+        float relieve = .66f * Ruido(p * .24f) + .24f * Ruido(p * .71f) + .10f * Ruido(p * 2.1f);
+        float fase = Time.timeSinceLevelLoad * .15708f + 1.6f * (Ruido(p * .035f) - .5f);
+        float espesor = .57f * (.5f - .5f * Mathf.Cos(fase));
+        float nieve = Mathf.SmoothStep(0, 1, Mathf.InverseLerp(relieve - .08f, relieve + .09f, espesor));
+        return nieve * Mathf.SmoothStep(0, 1, Mathf.InverseLerp(.25f, .7f, suelo.normal.y))
+            * Mathf.SmoothStep(0, 1, espesor / .12f);
+    }
+
     public bool SobreCircuito(Vector3 posicion, float radio)
     {
         // La abertura del hoyo también forma parte del campo.
