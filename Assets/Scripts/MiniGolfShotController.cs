@@ -131,7 +131,6 @@ public class MiniGolfShotController : MonoBehaviour
     Vector3 lastShotPosition;
     float lastShotYaw;
     bool canUndoShot;
-    Vector3 prevPhysicsPos;
     Collider ownCollider;
 
     public float Radio => radius;
@@ -152,6 +151,93 @@ public class MiniGolfShotController : MonoBehaviour
     }
 
     DesertPauseMenu pauseMenu;
+
+    struct Turno
+    {
+        public Vector3 posicion;
+        public float direccion;
+        public int golpes;
+        public bool terminado;
+    }
+
+    Turno[] jugadores;
+    int jugador;
+    bool tiroPendiente;
+    [System.NonSerialized] public SnowCourse circuitoNieve;
+    Vector3 salidaLocal;
+    MeshRenderer modeloBola;
+    Material materialEnEspera;
+    GameObject bolaEnEspera;
+    MaterialPropertyBlock tinte;
+
+    void ActualizarBolas()
+    {
+        if (modeloBola == null)
+        {
+            modeloBola = GetComponentInChildren<MeshRenderer>();
+            tinte = new MaterialPropertyBlock();
+            var malla = modeloBola.GetComponent<MeshFilter>();
+            bolaEnEspera = new GameObject("Bola en espera", typeof(MeshFilter), typeof(MeshRenderer));
+            bolaEnEspera.GetComponent<MeshFilter>().sharedMesh = malla.sharedMesh;
+            materialEnEspera = new Material(Resources.Load<Shader>("IslandPutt/BolaEnEspera"));
+            var visual = bolaEnEspera.GetComponent<MeshRenderer>();
+            visual.sharedMaterial = materialEnEspera;
+            visual.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            visual.receiveShadows = false;
+        }
+        Color color = MapSelector.ColorJugador(jugador);
+        modeloBola.GetPropertyBlock(tinte);
+        tinte.SetColor("_BaseColor", color);
+        tinte.SetColor("baseColorFactor", color);
+        tinte.SetColor("_Color", color);
+        modeloBola.SetPropertyBlock(tinte);
+
+        int otro = 1 - jugador;
+        bolaEnEspera.SetActive(jugadores[otro].golpes > 0 && !jugadores[otro].terminado);
+        var visualTransform = modeloBola.transform;
+        bolaEnEspera.transform.SetPositionAndRotation(jugadores[otro].posicion +
+            (visualTransform.position - transform.position), visualTransform.rotation);
+        bolaEnEspera.transform.localScale = visualTransform.lossyScale;
+        Color espera = MapSelector.ColorJugador(otro);
+        espera.a = .45f;
+        materialEnEspera.color = espera;
+    }
+
+    void IniciarTurnos()
+    {
+        salidaLocal = rb.position;
+        jugadores = new Turno[2];
+        for (int i = 0; i < jugadores.Length; i++)
+        {
+            jugadores[i].posicion = salidaLocal;
+            jugadores[i].direccion = aimYaw;
+        }
+        jugador = 0;
+        tiroPendiente = false;
+        ActualizarBolas();
+        hud.MostrarTurno(jugador);
+    }
+
+    void PasarTurno()
+    {
+        jugadores[jugador].posicion = rb.position;
+        jugadores[jugador].direccion = aimYaw;
+        jugadores[jugador].golpes = strokes;
+        int siguiente = 1 - jugador;
+        if (!jugadores[siguiente].terminado) jugador = siguiente;
+        tiroPendiente = false;
+        lastShotPosition = jugadores[jugador].posicion;
+        aimYaw = jugadores[jugador].direccion;
+        strokes = jugadores[jugador].golpes;
+        canUndoShot = false;
+        Embocada = false;
+        ResetToLastShot(0f);
+        hud.OnReset();
+        hud.CancelCharge();
+        hud.SetGolpes(strokes, false);
+        ActualizarBolas();
+        hud.MostrarTurno(jugador);
+    }
 
     void Awake()
     {
@@ -187,7 +273,7 @@ public class MiniGolfShotController : MonoBehaviour
         hud = gameObject.AddComponent<GolfHUD>();
         hud.Init(uiFont, powerGradient, par);
 
-        if (gameObject.scene.name == "IslandDesert")
+        if (gameObject.scene.name == "IslandDesert" || gameObject.scene.name == "IslandSnow")
         {
             var pauseRoot = new GameObject("IslandDesert Pause Menu", typeof(RectTransform));
             UnityEngine.SceneManagement.SceneManager.MoveGameObjectToScene(pauseRoot, gameObject.scene);
@@ -200,11 +286,17 @@ public class MiniGolfShotController : MonoBehaviour
     void Start()
     {
         if (salida != null) ColocarEnSalida();
+        if (MapSelector.DosJugadores) IniciarTurnos();
     }
 
     public void ColocarEnSalida()
     {
         Vector3 p = salida != null ? salida.position + Vector3.up * (radius * 1.05f) : lastShotPosition;
+        if (salida != null && Physics.Raycast(p, Vector3.down, out var suelo, radius * 2f,
+            Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore) && suelo.collider != ownCollider &&
+            suelo.normal.y > .6f)
+            p.y = suelo.point.y + radius + .03f;
+
         rb.isKinematic = false;
         rb.linearVelocity = Vector3.zero;
         rb.angularVelocity = Vector3.zero;
@@ -212,7 +304,6 @@ public class MiniGolfShotController : MonoBehaviour
         transform.position = p;
         lastShotPosition = p;
         canUndoShot = false;
-        prevPhysicsPos = p;
         isMoving = false;
         isCharging = false;
         power = 0f;
@@ -250,7 +341,23 @@ public class MiniGolfShotController : MonoBehaviour
         string resultado = hud.OnHole(strokes, hoyo.position, radius);
 
         yield return new WaitForSeconds(tiempoTrasHoyo);
-        if (pauseMenu != null) pauseMenu.ShowResults(resultado, strokes, par);
+        if (jugadores != null)
+        {
+            jugadores[jugador].terminado = true;
+            jugadores[jugador].golpes = strokes;
+            if (!jugadores[1 - jugador].terminado)
+            {
+                PasarTurno();
+                yield break;
+            }
+            int primero = jugadores[0].golpes;
+            int segundo = jugadores[1].golpes;
+            resultado = primero == segundo ? "¡EMPATE!" : "GANA " + MapSelector.NombreJugador(primero < segundo ? 0 : 1);
+            if (pauseMenu != null) pauseMenu.ShowResults(resultado, primero, segundo);
+            else ReiniciarHoyo();
+            yield break;
+        }
+        if (pauseMenu != null) pauseMenu.ShowResults(resultado, strokes);
         else ReiniciarHoyo();
     }
 
@@ -261,7 +368,9 @@ public class MiniGolfShotController : MonoBehaviour
         strokes = 0;
         if (hud != null) hud.OnReset();
         if (trail != null) { trail.emitting = false; trail.Clear(); }
+        if (jugadores != null) lastShotPosition = salidaLocal;
         ColocarEnSalida();
+        if (jugadores != null) IniciarTurnos();
     }
 
     public void CancelChargeForPause()
@@ -274,7 +383,7 @@ public class MiniGolfShotController : MonoBehaviour
 
     void Update()
     {
-        if (pauseMenu != null && pauseMenu.CapturesGameplay) return;
+        if (TransicionEscena.Activa || (pauseMenu != null && pauseMenu.CapturesGameplay)) return;
         if (!Embocada && Keyboard.current != null && Keyboard.current.rKey.wasPressedThisFrame)
             ReiniciarHoyo();
 
@@ -290,6 +399,7 @@ public class MiniGolfShotController : MonoBehaviour
             ResetToLastShot(0f);
             aimYaw = lastShotYaw;
             canUndoShot = false;
+            tiroPendiente = false;
             strokes--;
             hud.CancelCharge();
             hud.SetGolpes(strokes, true);
@@ -299,7 +409,15 @@ public class MiniGolfShotController : MonoBehaviour
 
         // ¿Se ha caído del mapa?
         if (transform.position.y < alturaMuerte)
-            ResetToLastShot(radius * 0.2f);
+            ResetToLastShot(radius * .2f);
+        else if (isMoving && circuitoNieve != null && !circuitoNieve.SobreCircuito(rb.position, radius))
+            ResetToLastShot(0f);
+
+        if (tiroPendiente && !isMoving)
+        {
+            PasarTurno();
+            return;
+        }
 
         if (isMoving)
         {
@@ -333,9 +451,7 @@ public class MiniGolfShotController : MonoBehaviour
             isMoving = true;
             slowTimer = 0f; shotTimer = 0f; stuckTimer = 0f;
         }
-        if (!isMoving || Embocada) { prevPhysicsPos = rb.position; return; }
-
-        PreventTunneling();
+        if (!isMoving || Embocada) return;
 
         float dt = Time.fixedDeltaTime;
         shotTimer += dt;
@@ -353,6 +469,8 @@ public class MiniGolfShotController : MonoBehaviour
                        ground.collider.sharedMaterial.name.Contains("Arena");
         float pendiente = Vector3.Angle(ground.normal, Vector3.up);
         bool llano = pendiente < pendienteMaxParada;
+        // Durante el primer paso, deja que el impulso se traduzca en movimiento antes de evaluar la parada.
+        if (shotTimer <= dt) return;
 
         // Velocidad sobre el plano del suelo
         Vector3 v = rb.linearVelocity;
@@ -490,9 +608,9 @@ public class MiniGolfShotController : MonoBehaviour
         lastShotYaw = aimYaw;
         canUndoShot = true;
         strokes++;
+        tiroPendiente = jugadores != null;
 
         rb.WakeUp();
-        prevPhysicsPos = rb.position;
         float speed = Mathf.Lerp(velocidadTiroMin, velocidadTiroMax, Mathf.Pow(p, curvaFuerza));
         rb.AddForce(AimDirection * speed, ForceMode.VelocityChange);
 
@@ -514,40 +632,6 @@ public class MiniGolfShotController : MonoBehaviour
         stuckTimer = 0f;
     }
 
-    /// <summary>
-    /// Red de seguridad: si en un paso de física la pelota ha cruzado una pared
-    /// (por ir muy rápida), la devuelve al punto de choque y la hace rebotar.
-    /// </summary>
-    void PreventTunneling()
-    {
-        Vector3 delta = rb.position - prevPhysicsPos;
-        float dist = delta.magnitude;
-        if (dist > radius * 0.3f)
-        {
-            Vector3 dir = delta / dist;
-            var hits = Physics.SphereCastAll(prevPhysicsPos, radius * 0.9f, dir, dist, ~0, QueryTriggerInteraction.Ignore);
-            float best = float.MaxValue;
-            RaycastHit bestHit = default;
-            foreach (var h in hits)
-            {
-                if (h.collider == ownCollider || h.distance <= 0f) continue;
-                // ignorar el suelo que tenemos debajo
-                if (Vector3.Dot(h.normal, Vector3.up) > 0.7f) continue;
-                if (h.distance < best) { best = h.distance; bestHit = h; }
-            }
-            if (best < float.MaxValue)
-            {
-                Vector3 safe = prevPhysicsPos + dir * Mathf.Max(0f, best - radius * 0.05f);
-                rb.position = safe;
-                Vector3 v = rb.linearVelocity;
-                Vector3 n = bestHit.normal; n.y = 0f;
-                if (n.sqrMagnitude > 0.0001f && Vector3.Dot(v, n) < 0f)
-                    rb.linearVelocity = Vector3.Reflect(v, n.normalized) * 0.7f;
-            }
-        }
-        prevPhysicsPos = rb.position;
-    }
-
     void ResetToLastShot(float lift)
     {
         rb.isKinematic = false;
@@ -555,7 +639,6 @@ public class MiniGolfShotController : MonoBehaviour
         rb.angularVelocity = Vector3.zero;
         rb.position = lastShotPosition + Vector3.up * lift;
         transform.position = rb.position;
-        prevPhysicsPos = rb.position;
         if (trail != null) { trail.emitting = false; trail.Clear(); }
         isMoving = false;
         isCharging = false;
@@ -677,6 +760,8 @@ public class MiniGolfShotController : MonoBehaviour
 
     void OnDestroy()
     {
+        if (bolaEnEspera != null) Destroy(bolaEnEspera);
+        if (materialEnEspera != null) Destroy(materialEnEspera);
         if (arrow != null) Destroy(arrow.gameObject);
     }
 }
